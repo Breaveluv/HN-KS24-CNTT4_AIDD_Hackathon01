@@ -27,6 +27,8 @@ public class TicketOrderService {
   public static final int MAX_TICKETS_PER_ORDER = 6;
   public static final int MAX_ADDED_TICKETS = 6;
   public static final int MAX_ADD_COUNT = 2;
+  public static final String DISCOUNT_CODE_TIX10 = "TIX10";
+  public static final int MAX_TIX10_DISCOUNT = 150000;
   private static final List<OrderStatus> HOLDING_STATUSES = List.of(OrderStatus.PENDING, OrderStatus.PAID);
 
   private final TicketOrderRepository orderRepository;
@@ -281,6 +283,49 @@ public class TicketOrderService {
     result.put("order", savedOrder);
     result.put("fee", fee);
     result.put("history", history);
+    return result;
+  }
+
+  @Transactional
+  public Map<String, Object> payOrder(Long orderId, String discountCode) {
+    TicketOrder order = findOrderOrThrow(orderId);
+    if (order.getStatus() != OrderStatus.PENDING) {
+      throw new ApiException(HttpStatus.CONFLICT, "Only PENDING orders can be paid");
+    }
+
+    LocalDate today = getToday();
+    if (order.getEvent().getEventDate().isBefore(today)) {
+      throw new ApiException(HttpStatus.CONFLICT, "Cannot pay for an event that has already passed");
+    }
+
+    int subtotal = order.getTicketAmount() + order.getAddedFee();
+    int discount = 0;
+    String appliedCode = null;
+
+    if (discountCode != null && !discountCode.isEmpty()) {
+      if (!DISCOUNT_CODE_TIX10.equals(discountCode)) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid discount code");
+      }
+      if (order.getQuantity() < 2) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Discount code TIX10 requires at least 2 tickets");
+      }
+      discount = (int) Math.min(((long) subtotal * 10L) / 100L, MAX_TIX10_DISCOUNT);
+      appliedCode = DISCOUNT_CODE_TIX10;
+    }
+
+    int finalAmount = subtotal - discount;
+    order.setDiscountCode(appliedCode);
+    order.setDiscount(discount);
+    order.setFinalAmount(finalAmount);
+    order.setStatus(OrderStatus.PAID);
+    order.setPaidDate(today);
+    TicketOrder savedOrder = orderRepository.save(order);
+
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("order", savedOrder);
+    result.put("subtotal", subtotal);
+    result.put("discount", discount);
+    result.put("finalAmount", finalAmount);
     return result;
   }
 }
