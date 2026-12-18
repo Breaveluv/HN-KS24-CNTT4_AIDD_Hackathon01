@@ -31,4 +31,9 @@ public class TicketOrderController {
     TicketOrder created = orderService.createOrder(request);
     return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("order", created));
   }
+
+  @PatchMapping("/{id}/cancel")
+  public Map<String, TicketOrder> cancelOrder(@PathVariable Long id) {
+    return Map.of("order", orderService.cancelOrder(id));
+  }
 }

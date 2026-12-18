@@ -9,12 +9,14 @@ import com.eventtix.model.TicketType;
 import com.eventtix.repository.EventRepository;
 import com.eventtix.repository.TicketOrderRepository;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class TicketOrderService {
@@ -153,6 +155,50 @@ public class TicketOrderService {
     order.setQuantity(quantity);
     order.setTicketAmount(quantity * event.priceFor(ticketType));
     order.setStatus(OrderStatus.PENDING);
+    return orderRepository.save(order);
+  }
+
+  private TicketOrder findOrderOrThrow(Long orderId) {
+    return orderRepository.findById(orderId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Order not found"));
+  }
+
+  @Transactional
+  public TicketOrder cancelOrder(Long orderId) {
+    TicketOrder order = findOrderOrThrow(orderId);
+    if (order.getStatus() == OrderStatus.CANCELLED) {
+      throw new ApiException(HttpStatus.CONFLICT, "Order is already cancelled");
+    }
+
+    Event event = order.getEvent();
+    LocalDate today = getToday();
+    boolean rescheduled = event.isRescheduled();
+
+    if (order.getStatus() == OrderStatus.PAID) {
+      if (!rescheduled) {
+        throw new ApiException(HttpStatus.CONFLICT, "Only PENDING orders can be cancelled");
+      }
+      if (event.getEventDate().isBefore(today)) {
+        throw new ApiException(HttpStatus.CONFLICT, "Cannot cancel an order after the event has passed");
+      }
+      order.setRefundAmount(order.getFinalAmount());
+      order.setStatus(OrderStatus.CANCELLED);
+      return orderRepository.save(order);
+    }
+
+    // Status is PENDING
+    if (rescheduled) {
+      if (event.getEventDate().isBefore(today)) {
+        throw new ApiException(HttpStatus.CONFLICT, "Cannot cancel an order after the event has passed");
+      }
+    } else {
+      long daysBeforeEvent = ChronoUnit.DAYS.between(today, event.getEventDate());
+      if (daysBeforeEvent < 3) {
+        throw new ApiException(HttpStatus.CONFLICT, "Orders can only be cancelled at least 3 days before the event");
+      }
+    }
+
+    order.setStatus(OrderStatus.CANCELLED);
     return orderRepository.save(order);
   }
 }
