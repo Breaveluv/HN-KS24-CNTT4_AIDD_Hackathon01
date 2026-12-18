@@ -28,14 +28,17 @@ public class TicketOrderService {
   public TicketOrderService(
       TicketOrderRepository orderRepository,
       EventRepository eventRepository,
-      @Value("${eventtix.today:2026-12-19}") String configuredToday) {
+      @Value("${eventtix.today:}") String configuredToday) {
     this.orderRepository = orderRepository;
     this.eventRepository = eventRepository;
     this.configuredToday = configuredToday;
   }
 
   public LocalDate getToday() {
-    return LocalDate.parse(configuredToday);
+    if (configuredToday == null || configuredToday.isBlank()) {
+      return LocalDate.now();
+    }
+    return LocalDate.parse(configuredToday.trim());
   }
 
   private TicketType parseTicketType(String rawTicketType) {
@@ -50,7 +53,16 @@ public class TicketOrderService {
     return eventRepository.findAllByOrderByIdAsc();
   }
 
-  public Map<String, Object> listOrders(String statusFilter, int page, int size) {
+  public Map<String, Object> listOrders(String statusFilter, String rawPage, String rawSize) {
+    int page = parseIntParam(rawPage, "page");
+    int size = parseIntParam(rawSize, "size");
+    if (page < 1) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "page must be >= 1");
+    }
+    if (size < 1 || size > 50) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "size must be between 1 and 50");
+    }
+
     OrderStatus status = null;
     if (statusFilter != null && !statusFilter.isEmpty()) {
       try {
@@ -67,19 +79,34 @@ public class TicketOrderService {
     }
 
     int totalItems = orders.size();
-    int totalPages = totalItems / size;
-    int currentPage = Math.min(page, Math.max(totalPages, 1));
-    int fromIndex = (currentPage - 1) * size;
-    int toIndex = Math.min(fromIndex + size, totalItems);
-    List<TicketOrder> pageItems = orders.subList(fromIndex, toIndex);
+    int totalPages = totalItems == 0 ? 0 : (totalItems + size - 1) / size;
+    List<TicketOrder> pageItems;
+    if (totalItems == 0 || page > totalPages) {
+      pageItems = List.of();
+    } else {
+      int fromIndex = (page - 1) * size;
+      int toIndex = Math.min(fromIndex + size, totalItems);
+      pageItems = orders.subList(fromIndex, toIndex);
+    }
 
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("orders", pageItems);
-    result.put("page", currentPage);
+    result.put("page", page);
     result.put("size", size);
     result.put("totalItems", totalItems);
     result.put("totalPages", totalPages);
     return result;
+  }
+
+  private int parseIntParam(String raw, String name) {
+    if (raw == null || raw.isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, name + " must be an integer");
+    }
+    try {
+      return Integer.parseInt(raw.trim());
+    } catch (NumberFormatException ex) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, name + " must be an integer");
+    }
   }
 
   /** Tickets held by PENDING and PAID orders of one event and one ticket type. */
