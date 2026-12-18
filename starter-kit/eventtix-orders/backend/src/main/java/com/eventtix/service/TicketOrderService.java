@@ -13,6 +13,9 @@ import com.eventtix.repository.TicketOrderHistoryRepository;
 import com.eventtix.repository.TicketOrderRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +32,8 @@ public class TicketOrderService {
   public static final int MAX_ADD_COUNT = 2;
   public static final String DISCOUNT_CODE_TIX10 = "TIX10";
   public static final int MAX_TIX10_DISCOUNT = 150000;
+  private static final DateTimeFormatter STRICT_DATE_FORMATTER =
+      DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT);
   private static final List<OrderStatus> HOLDING_STATUSES = List.of(OrderStatus.PENDING, OrderStatus.PAID);
 
   private final TicketOrderRepository orderRepository;
@@ -326,6 +331,41 @@ public class TicketOrderService {
     result.put("subtotal", subtotal);
     result.put("discount", discount);
     result.put("finalAmount", finalAmount);
+    return result;
+  }
+
+  private LocalDate parseStrictDate(String rawDate, String fieldName) {
+    if (rawDate == null || rawDate.isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, fieldName + " is required (YYYY-MM-DD)");
+    }
+    try {
+      return LocalDate.parse(rawDate.trim(), STRICT_DATE_FORMATTER);
+    } catch (DateTimeParseException ex) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, fieldName + " must be a valid date in YYYY-MM-DD format");
+    }
+  }
+
+  public Map<String, Object> getTicketSalesReport(String rawFrom, String rawTo) {
+    LocalDate fromDate = parseStrictDate(rawFrom, "from");
+    LocalDate toDate = parseStrictDate(rawTo, "to");
+    if (fromDate.isAfter(toDate)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "from must be before or equal to to");
+    }
+
+    List<TicketOrder> paidOrdersList =
+        orderRepository.findByStatusAndPaidDateBetween(OrderStatus.PAID, fromDate, toDate);
+    int paidOrders = paidOrdersList.size();
+    int discountedOrders = (int) paidOrdersList.stream().filter(o -> o.getDiscount() > 0).count();
+    int discountRate = paidOrders == 0 ? 0 : (int) Math.round(discountedOrders * 100.0 / paidOrders);
+    long revenue = paidOrdersList.stream().mapToLong(TicketOrder::getFinalAmount).sum();
+
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("from", fromDate.toString());
+    result.put("to", toDate.toString());
+    result.put("paidOrders", paidOrders);
+    result.put("discountedOrders", discountedOrders);
+    result.put("discountRate", discountRate);
+    result.put("revenue", revenue);
     return result;
   }
 }
