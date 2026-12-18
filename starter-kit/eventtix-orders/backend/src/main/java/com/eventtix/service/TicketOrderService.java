@@ -53,7 +53,7 @@ public class TicketOrderService {
     return eventRepository.findAllByOrderByIdAsc();
   }
 
-  public Map<String, Object> listOrders(String statusFilter, String rawPage, String rawSize) {
+  public Map<String, Object> listOrders(String statusFilter, String ticketTypeFilter, String rawPage, String rawSize) {
     int page = parseIntParam(rawPage, "page");
     int size = parseIntParam(rawSize, "size");
     if (page < 1) {
@@ -72,10 +72,19 @@ public class TicketOrderService {
       }
     }
 
+    TicketType ticketType = null;
+    if (ticketTypeFilter != null && !ticketTypeFilter.isEmpty()) {
+      ticketType = parseTicketType(ticketTypeFilter);
+    }
+
     List<TicketOrder> orders = orderRepository.findAllByOrderByIdAsc();
     if (status != null) {
       final OrderStatus targetStatus = status;
       orders = orders.stream().filter(o -> o.getStatus() == targetStatus).toList();
+    }
+    if (ticketType != null) {
+      final TicketType targetType = ticketType;
+      orders = orders.stream().filter(o -> o.getTicketType() == targetType).toList();
     }
 
     int totalItems = orders.size();

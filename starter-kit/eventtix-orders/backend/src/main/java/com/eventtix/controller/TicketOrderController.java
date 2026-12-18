@@ -20,9 +20,10 @@ public class TicketOrderController {
   @GetMapping
   public Map<String, Object> listOrders(
       @RequestParam(required = false) String status,
+      @RequestParam(required = false) String ticketType,
       @RequestParam(defaultValue = "1") String page,
       @RequestParam(defaultValue = "10") String size) {
-    return orderService.listOrders(status, page, size);
+    return orderService.listOrders(status, ticketType, page, size);
   }
 
   @PostMapping
